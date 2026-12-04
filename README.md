@@ -8,19 +8,20 @@ When a pipeline breaks, the fix usually lives in one engineer's head. The next t
 
 ## How it works
 
-```
-pull request ──▶ GitHub webhook ──▶ /webhook/github (HMAC-SHA256 verified)
-                                        │
-                                        ▼
-                          ESLint + TypeScript + npm audit
-                                        │
-                                        ▼
-                         PR comment: pass/fail table per check
-
-CI fails ──▶ diagnose.yml ──▶ fetch failed job + step ──▶ Claude writes SOP
-                                                              │
-                                                              ▼
-                                         docs/sops/<category>/sop-*.md committed
+```mermaid
+flowchart TD
+  subgraph PR["Every pull request"]
+    A[Pull request] --> B[GitHub webhook]
+    B --> C["/webhook/github<br/>HMAC-SHA256 verified"]
+    C --> D[ESLint + TypeScript + npm audit]
+    D --> E["PR comment:<br/>pass/fail table per check"]
+  end
+  subgraph FAIL["When CI fails"]
+    F[CI fails] --> G[diagnose.yml]
+    G --> H[Fetch failed job + step]
+    H --> I[Claude writes an SOP]
+    I --> J["SOP committed to docs/sops/"]
+  end
 ```
 
 | Piece | What it does |
