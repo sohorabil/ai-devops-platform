@@ -4,20 +4,23 @@
 
 ## Summary
 
-The CI pipeline for the `main` branch failed at the **Quality Gate** job during the **Format check** step on commit `691a842c7fd85be423f6a32ef54485a62f783131` authored by Tukrim Sohorabil. The format check enforces consistent code style across the repository, and one or more files committed did not meet the required formatting standards. This failure blocks the pipeline from proceeding, preventing any downstream steps such as testing or deployment from running.
+The CI pipeline for the `main` branch failed at the **Quality Gate** stage during the **Format Check** step on commit `182face9bf1d59ca90526a3e863825570e6f2752` authored by Tukrim Sohorabil. This indicates that one or more files pushed to `main` do not conform to the project's enforced code formatting standards. The pipeline was halted to prevent non-compliant code from progressing further through the delivery process.
 
 ---
 
 ## Root Cause
 
-The format check step runs a code formatter (e.g., `prettier`, `black`, `gofmt`, `eslint --fix`, or equivalent) in **validation mode**, meaning it checks whether files are formatted correctly without modifying them. The job fails when it detects a diff between the committed code and the expected formatted output. This typically occurs because:
+The format check step runs an automated linter or formatter (e.g., `black`, `prettier`, `gofmt`, `eslint --fix`, or equivalent) in **check/validate mode**, comparing the committed code against the project's formatting ruleset. The failure occurs when the diff between the submitted code and the formatter's expected output is non-empty — meaning the code was not formatted before being committed and pushed.
 
-- The author did not run the formatter locally before committing.
-- A pre-commit hook was not installed or was bypassed (e.g., via `git commit --no-verify`).
-- The local formatter version differs from the version enforced in CI.
+Likely causes include:
 
-> ⚠️ **Note:** The exact error log was unavailable at the time of writing. The specific files and formatting violations must be confirmed by reviewing the GitHub Actions logs directly at:
-> [`https://github.com/sohorabil/ai-devops-platform/actions`](https://github.com/sohorabil/ai-devops-platform/actions)
+- Developer did not run the formatter locally before committing
+- Pre-commit hooks are not installed or were bypassed (e.g., `git commit --no-verify`)
+- Editor auto-formatting was disabled or misconfigured
+- A formatting configuration file (e.g., `.prettierrc`, `pyproject.toml`, `.eslintrc`) was recently updated, invalidating previously compliant code
+
+> **Note:** The exact error output was unavailable at the time of writing. Confirm the specific formatter and affected files by reviewing the GitHub Actions logs directly at:
+> `https://github.com/sohorabil/ai-devops-platform/actions`
 
 ---
 
@@ -25,36 +28,30 @@ The format check step runs a code formatter (e.g., `prettier`, `black`, `gofmt`,
 
 If this failure is not resolved:
 
-- **The CI pipeline is blocked** — no tests, security scans, or deployments will run.
-- **Merges to `main` are gated** — if branch protection rules are enforced, PRs cannot be merged.
-- **Code quality degrades** — if bypassed without fixing, inconsistent formatting accumulates as technical debt.
-- **Team velocity is reduced** — other contributors depending on a green `main` branch may be blocked.
+- **The `main` branch is blocked** — subsequent CI jobs (tests, security scans, build, deploy) will not execute
+- **Code cannot be promoted** to staging or production environments
+- **Team velocity is degraded** as other developers may be blocked from merging dependent pull requests
+- **Code quality standards erode** if the check is bypassed without a proper fix, setting a negative precedent
 
 ---
 
 ## Step-by-Step Fix
 
-> Run all commands from the root of the repository unless otherwise noted.
+### 1. Identify the Failing Formatter and Affected Files
 
-### 1. Identify the Failing Files
-
-Check the GitHub Actions logs to find which files failed the format check:
+Navigate to the GitHub Actions logs to retrieve the exact error:
 
 ```
 https://github.com/sohorabil/ai-devops-platform/actions
 ```
 
-Look for output similar to:
-
-```
-[error] src/example.py is not formatted correctly.
-Reformatting...
-Check failed — 3 file(s) need reformatting.
-```
+Look for the **Quality Gate → Format Check** step and note:
+- The formatter being used (e.g., `black`, `prettier`, `gofmt`)
+- The list of files that failed the check
 
 ---
 
-### 2. Pull the Latest State of `main`
+### 2. Pull the Latest State of `main` Locally
 
 ```bash
 git checkout main
@@ -63,171 +60,89 @@ git pull origin main
 
 ---
 
-### 3. Identify the Formatter in Use
+### 3. Run the Formatter Locally
 
-Check the CI workflow file to confirm which formatter is being used:
+Run the appropriate formatter based on what is configured in the project. Common examples:
 
+**Python (Black):**
 ```bash
-cat .github/workflows/ci.yml
-```
-
-Look for the **Format check** step. Common formatters include:
-
-| Language       | Formatter        | Check Command                        |
-|----------------|------------------|--------------------------------------|
-| Python         | `black`          | `black --check .`                    |
-| JavaScript/TS  | `prettier`       | `prettier --check .`                 |
-| Go             | `gofmt`          | `gofmt -l .`                         |
-| Rust           | `rustfmt`        | `cargo fmt -- --check`               |
-| General        | `eslint`         | `eslint . --max-warnings=0`          |
-
----
-
-### 4. Install the Correct Formatter Version
-
-Install the **same version** used in CI (check `package.json`, `pyproject.toml`, `requirements-dev.txt`, or the workflow file):
-
-```bash
-# Example: Python / black
-pip install black==<version-from-ci>
-
-# Example: JavaScript / prettier
-npm install --save-dev prettier@<version-from-ci>
-```
-
----
-
-### 5. Run the Formatter Locally
-
-Auto-format all affected files:
-
-```bash
-# Python
+pip install black
 black .
+```
 
-# JavaScript / TypeScript
+**JavaScript/TypeScript (Prettier):**
+```bash
 npx prettier --write .
-
-# Go
-gofmt -w .
-
-# Rust
-cargo fmt
 ```
+
+**Go (gofmt):**
+```bash
+gofmt -w ./...
+```
+
+**Multiple languages (pre-commit):**
+```bash
+pip install pre-commit
+pre-commit run --all-files
+```
+
+> Check `.github/workflows/ci.yml` or the project's `Makefile` / `package.json` scripts to confirm the exact command used in the pipeline.
 
 ---
 
-### 6. Verify the Fix Locally
+### 4. Verify the Fix Locally
 
-Re-run the formatter in **check mode** to confirm it now passes (mirroring what CI does):
+Re-run the formatter in **check mode** to confirm zero diff before pushing:
 
+**Black:**
 ```bash
-# Python
 black --check .
-
-# JavaScript / TypeScript
-npx prettier --check .
-
-# Go
-gofmt -l .   # Should return no output
-
-# Rust
-cargo fmt -- --check
 ```
 
-Expected output: no errors, exit code `0`.
+**Prettier:**
+```bash
+npx prettier --check .
+```
+
+**pre-commit:**
+```bash
+pre-commit run --all-files
+```
+
+Expected output should indicate **no files would be changed**.
 
 ---
 
-### 7. Stage, Commit, and Push the Fix
+### 5. Stage, Commit, and Push the Formatting Fix
 
 ```bash
-git add -A
-git commit -m "fix: apply code formatter to resolve CI format check failure
-
-Reformatted files to comply with project style standards.
-Fixes format check failure on commit 691a842c7fd85be423f6a32ef54485a62f783131."
-
+git add .
+git commit -m "fix: apply code formatting to pass CI quality gate [commit 182face]"
 git push origin main
 ```
 
 ---
 
-### 8. Verify the Pipeline Passes
-
-Navigate to GitHub Actions and confirm the **Quality Gate / Format check** step is green:
+### 6. Confirm the Pipeline Passes
 
 ```
 https://github.com/sohorabil/ai-devops-platform/actions
 ```
 
+Verify that the **Quality Gate → Format Check** step shows a green pass status.
+
 ---
 
 ## Prevention
 
-Implement the following measures to prevent format check failures from reaching CI:
-
-### 1. Install Pre-commit Hooks
-
-Use [`pre-commit`](https://pre-commit.com/) to enforce formatting before every commit:
-
-```bash
-pip install pre-commit
-pre-commit install
-```
-
-Add a `.pre-commit-config.yaml` to the repository root:
-
-```yaml
-repos:
-  - repo: https://github.com/psf/black
-    rev: 23.x.x  # pin to CI version
-    hooks:
-      - id: black
-```
-
----
-
-### 2. Pin Formatter Versions
-
-Ensure the formatter version in CI matches the version used locally. Document this in `README.md` or a `CONTRIBUTING.md` file:
-
-```
-# Required tooling versions
-black==23.x.x
-prettier==3.x.x
-```
-
----
-
-### 3. Add a Format Check to Pull Request Template
-
-Remind contributors to verify formatting in `.github/PULL_REQUEST_TEMPLATE.md`:
-
-```markdown
-## Checklist
-- [ ] I have run the code formatter locally (`black .` / `npx prettier --write .`)
-- [ ] The CI format check passes
-```
-
----
-
-### 4. Enable Editor Auto-formatting
-
-Provide a `.editorconfig` or workspace settings file (e.g., `.vscode/settings.json`) so editors format on save automatically:
-
-```json
-{
-  "editor.formatOnSave": true,
-  "python.formatting.provider": "black"
-}
-```
-
----
-
-### 5. Document the Workflow in CONTRIBUTING.md
-
-Ensure `CONTRIBUTING.md` includes setup instructions for the formatter, including version requirements and how to install pre-commit hooks.
+| Action | Detail |
+|---|---|
+| **Install pre-commit hooks** | Enforce formatting automatically before every commit. Run `pre-commit install` once per developer machine after cloning the repo. |
+| **Document setup in README** | Ensure the `README.md` or `CONTRIBUTING.md` includes mandatory local setup steps, including formatter installation and pre-commit hook activation. |
+| **Add editor configuration** | Commit a `.editorconfig` and/or IDE-specific settings (e.g., `.vscode/settings.json`) to enable format-on-save across the team. |
+| **Enforce branch protection** | Require CI checks to pass before any push or merge to `main` is accepted — this prevents bypassing via direct push. |
+| **Prohibit `--no-verify`** | Add a team agreement (and document in `CONTRIBUTING.md`) that `git commit --no-verify` must never be used without an approved exception. |
+| **Periodically audit formatter config** | When updating formatter configuration files, run `pre-commit run --all-files` across the entire codebase and commit the resulting changes in a dedicated PR. |
 
 ---
 
@@ -235,15 +150,15 @@ Ensure `CONTRIBUTING.md` includes setup instructions for the formatter, includin
 
 | Document | Path |
 |---|---|
-| CI/CD Pipeline Overview | `/docs/sops/cicd-pipeline-overview.md` |
-| Pre-commit Hook Setup Guide | `/docs/sops/pre-commit-hook-setup.md` |
-| Branch Protection Rules | `/docs/sops/branch-protection-rules.md` |
-| Linting Failure SOP | `/docs/sops/ci-failure-lint-check.md` |
-| Developer Environment Setup | `/docs/sops/developer-environment-setup.md` |
-| Hotfix Procedure for `main` | `/docs/sops/hotfix-procedure-main-branch.md` |
+| CI/CD Pipeline Overview | `docs/sops/cicd-pipeline-overview.md` |
+| Pre-Commit Hook Setup Guide | `docs/sops/pre-commit-setup.md` |
+| Branch Protection Configuration | `docs/sops/branch-protection-rules.md` |
+| Linter and Formatter Standards | `docs/sops/code-quality-standards.md` |
+| Hotfix Procedure for `main` Branch | `docs/sops/hotfix-main-branch.md` |
 
 ---
 
-*Document Owner: DevOps Team*
-*Last Updated: 2025*
-*Applies To: Repository — `sohorabil/ai-devops-platform`*
+**Document Owner:** DevOps Engineering
+**Last Updated:** 2025-07-14
+**Triggered By:** Commit `182face9bf1d59ca90526a3e863825570e6f2752` — Tukrim Sohorabil — `main`
+**Repository:** https://github.com/sohorabil/ai-devops-platform
